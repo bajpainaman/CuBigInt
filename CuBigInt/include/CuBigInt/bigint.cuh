@@ -10,7 +10,19 @@
 /* any unsigned integer type */
 typedef uint32_t bigint_word;
 
-#define BIGINT_KARATSUBA_WORD_THRESHOLD 20
+/* Inline fixed-capacity storage so `bigint` needs NO device malloc. GPU device-heap
+ * malloc/free is serialized + slow, and `bigint_reserve` called it on every op —
+ * modexp's square-and-multiply did hundreds, slowly exhausting the heap until the
+ * OOM assert ("hang"). With inline storage there are zero per-op allocations.
+ * Sized for products of <=4096-bit modexp operands (product of two N-word values
+ * is 2N words; 256 words = 8192 bits). `operation_MODEXP` guards operand sizes so
+ * nothing ever needs more than this. */
+#define BIGINT_FIXED_WORDS 256
+
+/* Force the malloc-free schoolbook multiply path for all in-range operands;
+ * Karatsuba's scratch buffer is the only other device malloc and is now unreachable
+ * (operands are always < this threshold). */
+#define BIGINT_KARATSUBA_WORD_THRESHOLD (BIGINT_FIXED_WORDS + 1)
 
 #define BIGINT_WORD_BITS ((sizeof(bigint_word) * CHAR_BIT))
 #define BIGINT_WORD_MAX ((bigint_word)-1)
@@ -31,7 +43,7 @@ typedef uint32_t bigint_word;
 } while (0)
 
 typedef struct bigint {
-    bigint_word *words;
+    bigint_word words[BIGINT_FIXED_WORDS];  /* inline — no device malloc (see above) */
     bool neg;
     int size, capacity;
 } bigint;

@@ -121,28 +121,32 @@ __host__ __device__ int bigint_int_gcd(int a, int b){
 }
 
 __host__ __device__ bigint* bigint_init(bigint *dst){
-    dst->words = NULL;
-    dst->neg = dst->size = dst->capacity = 0;
+    // Inline storage: `words` is a fixed array — always valid, never NULL.
+    dst->neg = false;
+    dst->size = 0;
+    dst->capacity = BIGINT_FIXED_WORDS;
     return dst;
 }
 
 __host__ __device__ bigint* bigint_reserve(bigint *dst, int capacity){
-    if (dst->capacity >= capacity) return dst;
-    dst->capacity = capacity;
-    // realoc does not work on device code
-    //dst->words = (bigint_word*)realloc(dst->words, capacity * sizeof(*dst->words));
-    bigint_word *tmp = (bigint_word*)malloc(capacity * sizeof(*dst->words));
-    memcpy(tmp, dst->words, dst->size * sizeof(*dst->words));
-    free(dst->words);
-    dst->words = tmp;
-    /* out of memory? sorry :( */
-    assert(dst->words != NULL);
-    BIGINT_ASSERT(dst->size, <=, capacity);
+    // No allocation — storage is the fixed inline array (no device malloc, which is
+    // what made modexp hang). A request beyond the fixed capacity is a sizing bug;
+    // fail LOUD, because an out-of-bounds array write would silently corrupt a
+    // neighbouring instance's state — strictly worse than the old honest OOM assert.
+    // `operation_MODEXP` guards operand sizes so this path is unreachable in practice.
+    if (capacity > BIGINT_FIXED_WORDS) {
+#ifdef __CUDA_ARCH__
+        printf("CuBigInt overflow: need %d words > BIGINT_FIXED_WORDS=%d\n", capacity, BIGINT_FIXED_WORDS);
+        __trap();
+#else
+        assert(capacity <= BIGINT_FIXED_WORDS);
+#endif
+    }
     return dst;
 }
 
 __host__ __device__ void bigint_free(bigint *dst){
-    free(dst->words);
+    // Inline storage: nothing to free; just reset the logical state.
     bigint_init(dst);
 }
 
