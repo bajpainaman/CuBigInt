@@ -881,8 +881,13 @@ __host__ __device__ bigint* bigint_div_mod(
 
         bigint_init(denominator);
         bigint_shift_left(denominator, src_denominator, shift);
-        denominator->size = src_denominator->size; // shifting changes the size of the denominator
-        // Todo : fix cmp
+        // Do NOT reset denominator->size: bigint_shift_left already set it to the
+        // correct (shifted, larger) size. The old `denominator->size =
+        // src_denominator->size` truncated the shifted value to its low — now
+        // zero — words, making the denominator effectively 0, so the bit-by-bit
+        // loop below never subtracted and div_mod returned the numerator UNREDUCED.
+        // Benign when shift < one word (size unchanged); catastrophic otherwise —
+        // modexp's pow_mod then grew its accumulator unbounded until OOM/overflow.
         denominator->neg = 0;
         /* divide bit by bit */
         for (; shift >= 0; shift--) {
